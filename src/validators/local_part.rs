@@ -51,7 +51,13 @@ pub fn validate_local_part(
     }
 
     // Check for quoted local part and validate
-    if local.starts_with('"') && local.ends_with('"') {
+    if strip_quotes(local).is_some() {
+        if unquoted_local.is_empty() && !validator.allow_empty_local {
+            return Err(ValidationError::SyntaxError(
+                "Invalid Local Part: The part before the '@' sign cannot be empty.".to_string(),
+            ));
+        }
+
         let invalid_chars: HashSet<_> = local
             .chars()
             .filter(|&c| !crate::consts::QTEXT_INTL.is_match(c.to_string().as_bytes()))
@@ -76,7 +82,7 @@ pub fn validate_local_part(
 
         crate::validators::validate_chars(&unquoted_local, true)?;
 
-        return Ok(local.to_string());
+        return Ok(quote_local_part(&unquoted_local));
     }
 
     // Check for other invalid characters
@@ -106,8 +112,19 @@ pub fn validate_local_part(
     ))
 }
 
+/// Returns the text between the surrounding quotes, or `None` if the local part is not quoted.
+fn strip_quotes(local: &str) -> Option<&str> {
+    local.strip_prefix('"')?.strip_suffix('"')
+}
+
+/// Quotes the local part, escaping only the characters that need it.
+fn quote_local_part(unquoted: &str) -> String {
+    let escaped = unquoted.replace('\\', "\\\\").replace('"', "\\\"");
+    format!("\"{}\"", escaped)
+}
+
 fn unquote_local_part(local: &str, allow_quoted: bool) -> Result<String, ValidationError> {
-    if local.starts_with('"') && local.ends_with('"') {
+    if let Some(quoted) = strip_quotes(local) {
         // Check that the quoted local part is allowed, otherwise raise exception
         if !allow_quoted {
             return Err(ValidationError::SyntaxError(
@@ -116,7 +133,7 @@ fn unquote_local_part(local: &str, allow_quoted: bool) -> Result<String, Validat
         }
 
         let mut unquoted = String::new();
-        let mut chars = local[1..local.len() - 1].chars();
+        let mut chars = quoted.chars();
         let mut escaped = false;
 
         while let Some(c) = chars.next() {
@@ -125,6 +142,10 @@ fn unquote_local_part(local: &str, allow_quoted: bool) -> Result<String, Validat
                 escaped = false;
             } else if c == '\\' {
                 escaped = true;
+            } else if c == '"' {
+                return Err(ValidationError::SyntaxError(
+                    "Invalid Local Part: contains an unescaped quote within the quoted local part before the '@' sign.".to_string(),
+                ));
             } else {
                 unquoted.push(c);
             }
@@ -250,6 +271,21 @@ mod tests {
         true,
         false
     )]
+    #[case(
+        "\"extraneous \\escape\\ with space\"",
+        Some("\"extraneous escape with space\""),
+        true,
+        false
+    )]
+    #[case(
+        "\"quoted with \\\\ and \\\"\"",
+        Some("\"quoted with \\\\ and \\\"\""),
+        true,
+        false
+    )]
+    #[case("\"", None, true, true)]
+    #[case("\"\"", None, true, true)]
+    #[case("\"unescaped\"quote\"", None, true, true)]
     fn test_validate_local_part_quoted(
         #[case] input: &str,
         #[case] expected: Option<&str>,

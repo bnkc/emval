@@ -287,6 +287,10 @@ def test_email_valid_intl_local_part(email_input: str, output: ValidatedEmail) -
             '"quoted.with.extraneous.\\escape"@example.com',
             "quoted.with.extraneous.escape",
         ),
+        (
+            '"extraneous \\escape\\ with space"@example.com',
+            '"extraneous escape with space"',
+        ),
     ],
 )
 def test_email_valid_only_if_quoted_local_part(
@@ -629,6 +633,20 @@ def test_email_invalid_character_smtputf8_off(
     with pytest.raises(SyntaxError) as exc_info:
         validate_email(email_input, allow_smtputf8=False, allow_quoted_local=True)
     assert str(exc_info.value) == expected_error
+
+
+@pytest.mark.parametrize(
+    "email_input",
+    [
+        '"@example.com',
+        '""@example.com',
+        '"unescaped"quote"@example.com',
+        '"line\u2028separator"@example.com',
+    ],
+)
+def test_email_invalid_quoted_local(email_input: str) -> None:
+    with pytest.raises(SyntaxError):
+        validate_email(email_input, allow_quoted_local=True, deliverable_address=False)
 
 
 def test_email_empty_local() -> None:
