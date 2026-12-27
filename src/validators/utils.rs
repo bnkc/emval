@@ -71,8 +71,8 @@ pub fn validate_chars(chars: &str, allow_space: bool) -> Result<(), ValidationEr
                 continue;
             }
             GeneralCategoryGroup::Separator => {
-                // Spaces outside of the ASCII range.
-                if !allow_space {
+                // Spaces outside of the ASCII range. Line and paragraph separators are never allowed.
+                if !allow_space || matches!(c, '\u{2028}' | '\u{2029}') {
                     bad_chars.insert(c);
                 }
             }
@@ -180,6 +180,8 @@ mod tests {
     #[case("user  name", true, true)]
     #[case("user name", false, false)]
     #[case("user  name", false, false)]
+    #[case("user\u{2028}name", true, false)]
+    #[case("user\u{2029}name", true, false)]
     fn test_validate_chars_with_and_without_spaces(
         #[case] input: &str,
         #[case] allow_space: bool,
